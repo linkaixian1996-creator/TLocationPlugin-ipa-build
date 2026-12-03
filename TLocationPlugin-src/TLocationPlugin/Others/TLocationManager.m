@@ -9,6 +9,9 @@
 #import "TLocationManager.h"
 #import "TLocationPluginLocationConverter.h"
 
+/// 扩散范围上限：1 格 ≈ 0.00001 度，50 格约 55 米
+static const NSInteger TLocationMaxRange = 50;
+
 @implementation TLocationManager {
     NSString                    *_locationName;
     CLLocationDegrees           _latitude;
@@ -134,6 +137,10 @@ static NSString * const _t_rangeKey = @"_T_CacheKeyTypeRange";
         if (self->_range <= 0) {
             self->_range = 10;
         }
+        /// 防止历史数据里存了很大的值：range 每 1 格约等于 0.00001 度，填 10000 时抖动会到十几公里
+        if (self->_range > TLocationMaxRange) {
+            self->_range = TLocationMaxRange;
+        }
     });
     
     return self->_range;
@@ -142,6 +149,9 @@ static NSString * const _t_rangeKey = @"_T_CacheKeyTypeRange";
     self->_range = range;
     if (self->_range <= 0) {
         self->_range = 10;
+    }
+    if (self->_range > TLocationMaxRange) {
+        self->_range = TLocationMaxRange;
     }
     [[NSUserDefaults standardUserDefaults] setInteger:self->_range forKey:_t_rangeKey];
     [[NSUserDefaults standardUserDefaults] synchronize];
