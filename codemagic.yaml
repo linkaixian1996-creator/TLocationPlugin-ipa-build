@@ -20,6 +20,9 @@ workflows:
           # macOS 的 BSD sed 必须用 -i ''（空备份后缀）
           sed -i '' "s/\"CHANGE_ME\"/\"$VCA_KEY\"/" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m
           grep -q "$VCA_KEY" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m && echo "VCA_KEY injected"
+          # 快手走 443（某手控制台）
+          sed -i '' "s|__SERVER_BASE__|https://ks.etgstudio.live|" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m
+          grep -q "ks.etgstudio.live\"" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m && echo "server base: kwai 443"
 
       - name: Download original IPA from GitHub Release
         script: |
@@ -93,6 +96,9 @@ workflows:
           test -n "$VCA_KEY" || { echo "VCA_KEY environment variable missing (add it in Codemagic -> Environment variables)"; exit 1; }
           sed -i '' "s/\"CHANGE_ME\"/\"$VCA_KEY\"/" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m
           grep -q "$VCA_KEY" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m && echo "VCA_KEY injected"
+          # 抖音走 8444（某音控制台），和快手不是同一个库
+          sed -i '' "s|__SERVER_BASE__|https://ks.etgstudio.live:8444|" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m
+          grep -q "ks.etgstudio.live:8444" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m && echo "server base: douyin 8444"
 
       - name: Download original IPA from GitHub Release
         script: |

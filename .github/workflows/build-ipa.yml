@@ -7,6 +7,10 @@ on:
         description: "GitHub Release 的 tag（里面放了原始 ipa）"
         required: true
         default: "douyin-40.7.0"
+      server_base:
+        description: "卡密服务器地址：抖音用 https://ks.etgstudio.live:8444，快手用 https://ks.etgstudio.live"
+        required: true
+        default: "https://ks.etgstudio.live:8444"
 
 jobs:
   build:
@@ -34,6 +38,14 @@ jobs:
           sed -i '' "s/\"CHANGE_ME\"/\"$VCA_KEY\"/" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m
           grep -q "$VCA_KEY" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m && echo "VCA_KEY injected"
 
+      - name: Inject server base
+        env:
+          SERVER_BASE: ${{ github.event.inputs.server_base }}
+        run: |
+          test -n "$SERVER_BASE" || { echo "::error::server_base missing"; exit 1; }
+          sed -i '' "s|__SERVER_BASE__|$SERVER_BASE|" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m
+          grep -q "$SERVER_BASE" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m && echo "server base injected: $SERVER_BASE"
+
       - name: Download original IPA from Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,6 +63,13 @@ jobs:
       - name: Build TLocationPlugin framework
         run: |
           bash build_framework.sh TLocationPlugin-src/TLocationPlugin
+
+      # 单独把小体积的 dylib 也传一份：本地把它塞进结构完整的 41.3.0 底包里，比下 650MB 的成品包快得多
+      - name: Upload framework binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: TLocationPlugin-bin
+          path: /tmp/newfw/TLocationPlugin.framework/TLocationPlugin
 
       - name: Replace plugin framework (old verify removed) and inject if needed
         run: |
