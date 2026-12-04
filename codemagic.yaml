@@ -1,4 +1,5 @@
 workflows:
+  # ---------- 快手（原样保留，编号不要改，Codemagic 里已配置指向它）----------
   build-ipa:
     name: Build Kwai IPA
     max_build_duration: 30
@@ -71,3 +72,71 @@ workflows:
 
     artifacts:
       - Kwai_new.ipa
+
+  # ---------- 抖音（新增）----------
+  # 出包前必须先建好对应的 Release，并把原始抖音 ipa 命名成下面 IPA_NAME 的样子传上去
+  build-douyin:
+    name: Build Douyin IPA
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: 16.4
+      vars:
+        GH_REPO: linkaixian1996-creator/TLocationPlugin-ipa-build
+        RELEASE_TAG: douyin-41.3.0
+        IPA_NAME: Douyin_41.3.0.ipa
+      groups:
+        - vca
+    scripts:
+      - name: Inject VCA_KEY from environment
+        script: |
+          test -n "$VCA_KEY" || { echo "VCA_KEY environment variable missing (add it in Codemagic -> Environment variables)"; exit 1; }
+          sed -i '' "s/\"CHANGE_ME\"/\"$VCA_KEY\"/" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m
+          grep -q "$VCA_KEY" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m && echo "VCA_KEY injected"
+
+      - name: Download original IPA from GitHub Release
+        script: |
+          curl -L -o "$IPA_NAME" "https://github.com/$GH_REPO/releases/download/$RELEASE_TAG/$IPA_NAME"
+          ls -la "$IPA_NAME"
+
+      - name: Build TLocationPlugin framework
+        script: |
+          bash build_framework.sh
+
+      - name: Replace plugin framework and inject if needed
+        script: |
+          set -e
+          rm -rf Payload
+          unzip -q "$IPA_NAME"
+          APP=$(ls Payload | head -1)
+          BIN=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "Payload/$APP/Info.plist")
+          echo "app: $APP binary: $BIN"
+          cp -R "Payload/$APP/Frameworks/TLocationPlugin.framework" /tmp/oldfw_backup
+          rm -rf "Payload/$APP/Frameworks/TLocationPlugin.framework"
+          mkdir -p "Payload/$APP/Frameworks/TLocationPlugin.framework"
+          cp -R /tmp/oldfw_backup/. "Payload/$APP/Frameworks/TLocationPlugin.framework/"
+          rm -rf "Payload/$APP/Frameworks/TLocationPlugin.framework/_CodeSignature"
+          cp /tmp/newfw/TLocationPlugin.framework/TLocationPlugin "Payload/$APP/Frameworks/TLocationPlugin.framework/TLocationPlugin"
+          mkdir -p "Payload/$APP/Frameworks/TLocationPlugin.framework/TLocationPluginImages.bundle"
+          cp TLocationPlugin-src/TLocationPlugin/TLocationPluginImages.bundle/float_ball.png "Payload/$APP/Frameworks/TLocationPlugin.framework/TLocationPluginImages.bundle/float_ball.png"
+          echo "framework binary replaced"
+          cd "Payload/$APP"
+          plutil -remove UISupportedDevices Info.plist || true
+          if ! otool -L "$BIN" | grep -q TLocationPlugin; then
+            echo "main binary missing TLocationPlugin -> build yololib and inject"
+            clang -fobjc-arc -framework Foundation -o /tmp/yololib ../../TLocationPlugin-src/yololib/main.m
+            /tmp/yololib "$BIN" "Frameworks/TLocationPlugin.framework/TLocationPlugin"
+          else
+            echo "main binary already loads TLocationPlugin -> replacement only"
+          fi
+          cd ../..
+          echo "replace/inject done"
+
+      - name: Package IPA
+        script: |
+          rm -f Douyin_new.ipa
+          zip -qr Douyin_new.ipa Payload
+          ls -la Douyin_new.ipa
+
+    artifacts:
+      - Douyin_new.ipa
