@@ -82,18 +82,14 @@ jobs:
           BIN=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "Payload/$APP/Info.plist")
           echo "app dir: $APP, binary: $BIN"
           FWDIR="Payload/$APP/Frameworks/TLocationPlugin.framework"
-          # 1) 备份原版 framework 资源（nib/bundle/Info.plist/Modules），再用新编译的二进制覆盖
-          rm -rf /tmp/oldfw_backup
-          if [ -d "$FWDIR" ]; then cp -R "$FWDIR" /tmp/oldfw_backup; fi
+          # 1) 整包替换成编译好的完整 framework（含 Info.plist / nib / 图片）
+          #    原版包里通常没有这个 framework，所以不做"从旧包继承资源"——资源由 build_framework.sh 自带
           rm -rf "$FWDIR"
-          mkdir -p "$FWDIR"
-          if [ -d /tmp/oldfw_backup ]; then cp -R /tmp/oldfw_backup/. "$FWDIR/"; fi
-          rm -rf "$FWDIR/_CodeSignature"
-          cp /tmp/newfw/TLocationPlugin.framework/TLocationPlugin "$FWDIR/TLocationPlugin"
-          # 2) 悬浮球图标（保留旧资源）
-          mkdir -p "$FWDIR/TLocationPluginImages.bundle"
-          cp TLocationPlugin-src/TLocationPlugin/TLocationPluginImages.bundle/float_ball.png "$FWDIR/TLocationPluginImages.bundle/float_ball.png"
-          # 3) 主二进制没加载插件时补注入
+          mkdir -p "Payload/$APP/Frameworks"
+          cp -R /tmp/newfw/TLocationPlugin.framework "Payload/$APP/Frameworks/"
+          echo "framework installed:"
+          ls -la "$FWDIR"
+          # 2) 主二进制没加载插件时补注入
           cd "Payload/$APP"
           plutil -remove UISupportedDevices Info.plist || true
           if ! otool -L "$BIN" | grep -q TLocationPlugin; then

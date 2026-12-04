@@ -42,18 +42,10 @@ workflows:
           APP=$(ls Payload | head -1)
           BIN=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "Payload/$APP/Info.plist")
           echo "app: $APP binary: $BIN"
-          # 1) 备份原版 framework（保留 nib/bundle/Info.plist/Modules 资源）
-          cp -R "Payload/$APP/Frameworks/TLocationPlugin.framework" /tmp/oldfw_backup
-          # 2) 重建 framework 目录，从备份恢复资源
+          # 1) 整包替换成编译好的完整 framework（Info.plist / nib / 图片都在里面）
           rm -rf "Payload/$APP/Frameworks/TLocationPlugin.framework"
-          mkdir -p "Payload/$APP/Frameworks/TLocationPlugin.framework"
-          cp -R /tmp/oldfw_backup/. "Payload/$APP/Frameworks/TLocationPlugin.framework/"
-          rm -rf "Payload/$APP/Frameworks/TLocationPlugin.framework/_CodeSignature"
-          # 3) 用新编译的二进制覆盖
-          cp /tmp/newfw/TLocationPlugin.framework/TLocationPlugin "Payload/$APP/Frameworks/TLocationPlugin.framework/TLocationPlugin"
-          # 4) 加入新悬浮球图标（保留旧资源）
-          mkdir -p "Payload/$APP/Frameworks/TLocationPlugin.framework/TLocationPluginImages.bundle"
-          cp TLocationPlugin-src/TLocationPlugin/TLocationPluginImages.bundle/float_ball.png "Payload/$APP/Frameworks/TLocationPlugin.framework/TLocationPluginImages.bundle/float_ball.png"
+          mkdir -p "Payload/$APP/Frameworks"
+          cp -R /tmp/newfw/TLocationPlugin.framework "Payload/$APP/Frameworks/"
           echo "framework binary replaced"
           cd "Payload/$APP"
           plutil -remove UISupportedDevices Info.plist || true

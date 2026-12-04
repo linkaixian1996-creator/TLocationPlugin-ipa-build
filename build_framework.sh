@@ -30,5 +30,11 @@ clang -arch arm64 -isysroot "$SDK" -dynamiclib -fobjc-arc -miphoneos-version-min
   -Xlinker -rpath -Xlinker @loader_path/Frameworks \
   -o "$OUT/TLocationPlugin" "$OBJ"/*.o
 
+# 把 framework 组装完整：Info.plist + 4 个 nib + 图片资源
+# 少了这些，成品包里就是个没有 Info.plist 的空壳 framework，iOS 校验直接拒装
+echo "== assemble bundle =="
+cp -R "$SRC/PrebuiltFramework/." "$OUT/"
+cp -R "$SRC/TLocationPluginImages.bundle" "$OUT/"
+
 echo "== done =="
-ls -la "$OUT/TLocationPlugin"
+ls -la "$OUT"
