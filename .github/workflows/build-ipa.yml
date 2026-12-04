@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "GitHub Release 的 tag（里面放了原始 Kwai_14.7.20.ipa）"
+        description: "GitHub Release 的 tag（里面放了原始 ipa）"
         required: true
-        default: "kwai-14.7.20"
+        default: "douyin-40.7.0"
 
 jobs:
   build:
     # GitHub 已分批退役 macOS 镜像：macos-13 下线 → 排队永不调度；macos-14 于 2026-11-02 退役 → 队列即拒。
-    # 现役可用的 arm64 标签是 macos-15 / macos-26；交叉编译 iphoneos 与宿主架构无关，用 macos-15。
+    # 现役可用的是 macos-15 / macos-26（arm64）；交叉编译 iphoneos 与宿主架构无关。
     runs-on: macos-15
     timeout-minutes: 30
     permissions:
@@ -20,8 +20,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # macos-15 默认镜像自带的 Xcode 版本较新，这个 2019 年的工程要用 16.4 才稳
-      # （Codemagic 那边也是固定 16.4，同一套环境）
+      # macos-15 默认镜像自带较新的 Xcode；2019 年的老工程固定 16.4（与 Codemagic 同一套环境）
       - name: Select Xcode 16.4
         uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -32,7 +31,6 @@ jobs:
           VCA_KEY: ${{ secrets.VCA_KEY }}
         run: |
           test -n "$VCA_KEY" || { echo "::error::VCA_KEY secret missing"; exit 1; }
-          # macOS 的 BSD sed 必须用 -i ''（空备份后缀）
           sed -i '' "s/\"CHANGE_ME\"/\"$VCA_KEY\"/" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m
           grep -q "$VCA_KEY" TLocationPlugin-src/TLocationPlugin/License/LicenseManager.m && echo "VCA_KEY injected"
 
@@ -45,17 +43,14 @@ jobs:
 
       - name: Build yololib (Mach-O injector)
         run: |
-          cd TLocationPlugin-src/yololib
-          clang -fobjc-arc -framework Foundation -o yololib main.m
-          file yololib
+          clang -fobjc-arc -framework Foundation -o TLocationPlugin-src/yololib/yololib TLocationPlugin-src/yololib/main.m
+          file TLocationPlugin-src/yololib/yololib
 
+      # 不走 xcodebuild：老工程在新 Xcode 上会被 ScanDependencies / 工程格式卡住（exit 65），
+      # 直接 clang 手工编译，和 Codemagic 完全一致，也是唯一验证过能出包的方式。
       - name: Build TLocationPlugin framework
         run: |
-          cd TLocationPlugin-src
-          xcodebuild -project TLocationPlugin.xcodeproj -scheme TLocationPlugin \
-            -configuration Release -sdk iphoneos \
-            ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=12.0 \
-            -derivedDataPath ../dd build
+          bash build_framework.sh TLocationPlugin-src/TLocationPlugin
 
       - name: Replace plugin framework (old verify removed) and inject if needed
         run: |
@@ -67,15 +62,23 @@ jobs:
           APP=$(ls Payload | head -1)
           BIN=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "Payload/$APP/Info.plist")
           echo "app dir: $APP, binary: $BIN"
-          # 1) 用新编译的 framework 替换旧插件（旧 3DES 验证随之移除，虚拟定位功能保留）
-          rm -rf "Payload/$APP/Frameworks/TLocationPlugin.framework"
-          mkdir -p "Payload/$APP/Frameworks"
-          cp -R dd/Build/Products/Release-iphoneos/TLocationPlugin.framework "Payload/$APP/Frameworks/"
-          # 2) 若主二进制尚未加载 TLocationPlugin（原包理论上已加载），用 yololib 补注入
+          FWDIR="Payload/$APP/Frameworks/TLocationPlugin.framework"
+          # 1) 备份原版 framework 资源（nib/bundle/Info.plist/Modules），再用新编译的二进制覆盖
+          rm -rf /tmp/oldfw_backup
+          if [ -d "$FWDIR" ]; then cp -R "$FWDIR" /tmp/oldfw_backup; fi
+          rm -rf "$FWDIR"
+          mkdir -p "$FWDIR"
+          if [ -d /tmp/oldfw_backup ]; then cp -R /tmp/oldfw_backup/. "$FWDIR/"; fi
+          rm -rf "$FWDIR/_CodeSignature"
+          cp /tmp/newfw/TLocationPlugin.framework/TLocationPlugin "$FWDIR/TLocationPlugin"
+          # 2) 悬浮球图标（保留旧资源）
+          mkdir -p "$FWDIR/TLocationPluginImages.bundle"
+          cp TLocationPlugin-src/TLocationPlugin/TLocationPluginImages.bundle/float_ball.png "$FWDIR/TLocationPluginImages.bundle/float_ball.png"
+          # 3) 主二进制没加载插件时补注入
           cd "Payload/$APP"
           plutil -remove UISupportedDevices Info.plist || true
           if ! otool -L "$BIN" | grep -q TLocationPlugin; then
-            echo "main binary missing TLocationPlugin load command -> yololib inject"
+            echo "main binary missing TLocationPlugin -> yololib inject"
             ../../TLocationPlugin-src/yololib/yololib "$BIN" "Frameworks/TLocationPlugin.framework/TLocationPlugin"
           else
             echo "main binary already loads TLocationPlugin -> replacement only"
