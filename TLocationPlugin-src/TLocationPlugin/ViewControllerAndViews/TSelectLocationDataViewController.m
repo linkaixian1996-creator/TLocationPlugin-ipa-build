@@ -12,6 +12,7 @@
 #import "TLocationSettingViewController.h"
 #import "TLocationTableViewCell.h"
 #import "TLocationManager.h"
+#import "NSObject+TLocationPlugin.h"
 #import "TAlertController.h"
 #import "UIImage+TLocationPlugin.h"
 #import "UITableView+TLocationPlugin.h"
@@ -184,6 +185,8 @@ static NSString * const TSelectLocationDataTableViewCellID = @"TSelectLocationDa
     TLocationManager.shared.locationName = model.name;
     TLocationManager.shared.latitude = model.latitude;
     TLocationManager.shared.longitude = model.longitude;
+    // 选中即生效：立刻把新坐标推给宿主 App 正在跑的定位代理，不用杀 App 重开
+    [CLLocationManager t_refreshAllManagers];
 }
 
 - (void)dismissSelf {

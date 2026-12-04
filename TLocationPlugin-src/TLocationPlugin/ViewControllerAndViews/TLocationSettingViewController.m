@@ -14,6 +14,7 @@
 #import "UIWindow+TLocationPluginToast.h"
 #import "TLocationChangeAppICONViewController.h"
 #import "LicenseManager.h"
+#import "NSObject+TLocationPlugin.h"
 
 @interface TLocationSettingViewController () <UITextFieldDelegate>
 
@@ -71,6 +72,10 @@
 - (IBAction)usingHookLocationValueChanged:(UISwitch *)sender {
     [self.view endEditing:YES];
     TLocationManager.shared.usingHookLocation = sender.isOn;
+    if (sender.isOn) {
+        // 打开开关立刻生效，不用重开 App
+        [CLLocationManager t_refreshAllManagers];
+    }
     [UIWindow t_showTostForMessage:sender.isOn ? @"已开启位置拦截" : @"已关闭位置拦截"];
 }
 

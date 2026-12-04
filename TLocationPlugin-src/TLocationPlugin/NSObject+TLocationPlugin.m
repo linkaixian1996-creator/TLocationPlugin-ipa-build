@@ -63,13 +63,15 @@ static CLLocation *TLocationMakeFakeLocation(CLLocation *source) {
 }
 
 /// 只在原方法真的存在时才交换，避免 class_getInstanceMethod 返回 NULL 直接崩
-static void TLocationExchangeIfPresent(Class cls, SEL originalSel, SEL swizzledSel) {
-    if (class_getInstanceMethod(cls, originalSel) == NULL) {
+static void TLocationExchangeIfPresent(Class cls, SEL originalSel, SEL swizzledSel) {    if (class_getInstanceMethod(cls, originalSel) == NULL) {
         NSLog(@"[TLocationPlugin] 跳过 hook，%@ 上没有 %@", cls, NSStringFromSelector(originalSel));
         return;
     }
     t_exchange_instance_method(cls, originalSel, swizzledSel);
 }
+
+/// 存下所有还在用的 CLLocationManager（弱引用），前置声明，定义在 CLLocationManager 分类里
+static NSHashTable *TLocationLiveManagers(void);
 
 @implementation NSObject (TLocationPlugin)
 
@@ -325,6 +327,7 @@ static void TLocationExchangeIfPresent(Class cls, SEL originalSel, SEL swizzledS
 
 - (void)t_startUpdatingLocation {
     [self t_startUpdatingLocation];
+    [TLocationLiveManagers() addObject:self];
     if (TLocationShouldFake()) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [self t_pushFakeLocation];
@@ -334,6 +337,7 @@ static void TLocationExchangeIfPresent(Class cls, SEL originalSel, SEL swizzledS
 
 - (void)t_requestLocation {
     [self t_requestLocation];
+    [TLocationLiveManagers() addObject:self];
     if (TLocationShouldFake()) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [self t_pushFakeLocation];
@@ -352,9 +356,38 @@ static void TLocationExchangeIfPresent(Class cls, SEL originalSel, SEL swizzledS
 
 - (void)t_setDelegate:(id<CLLocationManagerDelegate>)delegate {
     [self t_setDelegate:delegate];
+    [TLocationLiveManagers() addObject:self];
     if (delegate) {
         [NSObject t_hookDelegateClass:[delegate class]];
     }
+}
+
+/// 存下所有还在用的 CLLocationManager（弱引用，App 自己释放了就不管）
+static NSHashTable *TLocationLiveManagers(void) {
+    static NSHashTable *managers = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        managers = [NSHashTable weakObjectsHashTable];
+    });
+    return managers;
+}
+
++ (void)t_refreshAllManagers {
+    void (^push)(void) = ^{
+        NSArray<CLLocationManager *> *all = TLocationLiveManagers().allObjects;
+        if (all.count == 0) {
+            NSLog(@"[TLocationPlugin] 没有存活的 CLLocationManager，刷新跳过");
+        }
+        for (CLLocationManager *manager in all) {
+            [manager t_pushFakeLocation];
+        }
+    };
+    // 主线程推一次，0.5 秒后再推一次：有些 App 的定位回调有节流/防抖，单次可能被吞
+    dispatch_async(dispatch_get_main_queue(), ^{
+        push();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), push);
+    });
 }
 
 /// 主动塞一条假定位给代理，覆盖「只请求一次、不持续更新」的模块
